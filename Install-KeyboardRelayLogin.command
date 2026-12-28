@@ -26,11 +26,9 @@ if [[ -e $rule || -L $rule || -e $helper || -L $helper ]]; then
     /bin/rm -f "$rule" "$helper"
 fi
 REMOVE
-    result=0
     /bin/launchctl bootout "$domain/$label" 2>/dev/null || true
-    /bin/rm -f "$agent" "$base/login-mouse" || result=1
-    "$base/Start-KeyboardRelay.command" --stop || result=1
-    exit "$result"
+    /bin/rm -f "$agent" "$base/login-mouse"
+    exit
 fi
 mouse='MX Master 4'
 if [[ $# == 2 && $1 == --mouse && -n $2 && $2 != *$'\n'* ]]; then
@@ -57,18 +55,27 @@ mkdir -p "$base/bin"
 output=$(mktemp "$base/bin/abko-access.XXXXXX")
 trap 'rm -f "$output"' EXIT
 /bin/bash "$base/build-relay-helper.sh" "$base" "$output"
-/usr/bin/sudo /bin/bash -s -- "$output" "$helper" "$rule" "$account" <<'INSTALL'
+checksum=$(/usr/bin/shasum -a 256 -- "$output")
+/usr/bin/sudo /bin/bash -s -- "$output" "${checksum%% *}" "$helper" "$rule" "$account" <<'INSTALL'
 set -euo pipefail
-source=$1 helper=$2 rule=$3 account=$4
+source=$1 expected=$2 helper=$3 rule=$4 account=$5
 [[ ! -e $helper && ! -e $rule ]]
-temporary=$(mktemp /private/etc/sudoers.d/mac-input-switch.XXXXXX)
-trap 'rm -f "$temporary"' EXIT
+staging=$(/usr/bin/mktemp -d /private/var/tmp/mac-input-switch.XXXXXX)
+temporary=
+trap '/bin/rm -f "$staging/abko-access" "${temporary:-$staging/unused}"; /bin/rmdir "$staging"' EXIT
+/usr/bin/install -o root -g wheel -m 0755 "$source" "$staging/abko-access"
+checksum=$(/usr/bin/shasum -a 256 -- "$staging/abko-access")
+if [[ "${checksum%% *}" != "$expected" ]]; then
+    printf '%s\n' 'The HID helper changed before it could be installed.' >&2
+    exit 1
+fi
+temporary=$(/usr/bin/mktemp /private/etc/sudoers.d/mac-input-switch.XXXXXX)
 printf '%s ALL=(root) NOPASSWD: %s relay ACH105\n' "$account" "$helper" > "$temporary"
 chown root:wheel "$temporary"
 chmod 0440 "$temporary"
 /usr/sbin/visudo -cf "$temporary"
 if [[ ! -d ${helper%/*} ]]; then /usr/bin/install -d -o root -g wheel -m 0755 "${helper%/*}"; fi
-/usr/bin/install -o root -g wheel -m 0755 "$source" "$helper"
+/usr/bin/install -o root -g wheel -m 0755 "$staging/abko-access" "$helper"
 if ! /usr/bin/install -o root -g wheel -m 0440 "$temporary" "$rule" || ! /usr/sbin/visudo -c; then
     rm -f "$rule" "$helper"
     exit 1

@@ -41,7 +41,7 @@ Pair the ABKO ACH105 with the Mac, allow Terminal in Input Monitoring, and verif
 /bin/bash ~/Applications/MacInputSwitch/Install-KeyboardRelayLogin.command
 ```
 
-For a different Logitech model, add `--mouse "device name"` to the Mac installer. At the next sign-in, Terminal opens the relay launcher and the relay runs in the background. The administrator approval is limited to running the system-installed HID helper in ACH105 relay mode. From the account that installed it, run the installer with `--remove` to disable sign-in startup and remove the helper. Use `Start-KeyboardRelay.command` to start the relay manually.
+For a different Logitech model, add `--mouse "device name"` to the Mac installer. At the next sign-in, Terminal opens the relay launcher and the relay runs in the background. The administrator approval is limited to running the system-installed HID helper in ACH105 relay mode. From the account that installed it, run the installer with `--remove` to disable sign-in startup and remove the helper. An active relay keeps running after removal. Use `Start-KeyboardRelay.command --stop` to stop it or `Start-KeyboardRelay.command` to start it manually.
 
 ### Start the Windows relay at sign-in
 

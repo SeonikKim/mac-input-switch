@@ -44,7 +44,7 @@ Logitech Flow로 커서를 화면 끝에 밀거나 마우스 밑면의 **Easy-Sw
 /bin/bash ~/Applications/MacInputSwitch/Install-KeyboardRelayLogin.command
 ```
 
-다른 로지텍 모델을 사용하면 설치 명령에 `--mouse "제품 이름"`을 붙입니다. 다음 로그인부터 터미널이 백그라운드 중계 실행 파일을 엽니다. 관리자 승인 범위는 시스템 폴더에 설치된 전용 도우미로 ACH105 중계를 실행하는 명령에 한정됩니다. 자동 시작을 끄고 도우미를 제거하려면 설치한 맥 계정에서 같은 명령에 `--remove`를 붙입니다. 수동으로 시작하려면 기존 `Start-KeyboardRelay.command`를 사용합니다.
+다른 로지텍 모델을 사용하면 설치 명령에 `--mouse "제품 이름"`을 붙입니다. 다음 로그인부터 터미널이 백그라운드 중계 실행 파일을 엽니다. 관리자 승인 범위는 시스템 폴더에 설치된 전용 도우미로 ACH105 중계를 실행하는 명령에 한정됩니다. 자동 시작을 끄고 도우미를 제거하려면 설치한 맥 계정에서 같은 명령에 `--remove`를 붙입니다. 제거 명령을 실행해도 사용 중인 중계는 계속 동작합니다. 중계까지 끄려면 `Start-KeyboardRelay.command --stop`을, 수동으로 시작하려면 `Start-KeyboardRelay.command`를 실행합니다.
 
 ### 윈도우 로그인 시 자동 시작
 

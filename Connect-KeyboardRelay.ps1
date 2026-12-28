@@ -84,10 +84,52 @@ function Remove-ProtectedRelayFiles([string] $Directory) {
         (Split-Path -Leaf $Directory) -notmatch '^MacInputSwitch-[0-9a-f]{32}$') { return }
     $item = Get-Item -LiteralPath $Directory -ErrorAction SilentlyContinue
     if (!$item -or !$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
-    foreach ($file in 'Connect-KeyboardRelay.ps1', 'known_hosts', 'AbkoKeyboard.dll') {
+    foreach ($file in 'Connect-KeyboardRelay.ps1', 'known_hosts', 'AbkoKeyboard.dll', 'startup-owner') {
         Remove-Item -LiteralPath (Join-Path $Directory $file) -Force -ErrorAction SilentlyContinue
     }
     try { [IO.Directory]::Delete($Directory) } catch { Write-Warning "Could not remove the previous relay folder." }
+}
+
+function Test-StartupScriptPolicy([string] $PowerShell, [string] $ScriptPath) {
+    $check = New-Object System.Diagnostics.ProcessStartInfo
+    $check.FileName = $PowerShell
+    $check.Arguments = '-NoLogo -NoProfile -NonInteractive -File "{0}" -?' -f $ScriptPath
+    $check.UseShellExecute = $false
+    $check.CreateNoWindow = $true
+    $check.RedirectStandardOutput = $true
+    $check.RedirectStandardError = $true
+    $check.EnvironmentVariables.Remove('PSExecutionPolicyPreference')
+    $child = [Diagnostics.Process]::Start($check)
+    try {
+        $null = $child.StandardOutput.ReadToEndAsync()
+        $errors = $child.StandardError.ReadToEndAsync()
+        if (!$child.WaitForExit(10000)) {
+            $child.Kill()
+            throw 'Timed out while checking PowerShell startup.'
+        }
+        if ($child.ExitCode -ne 0 -or $errors.Result) {
+            throw ("Windows PowerShell could not load the relay in the sign-in task. " +
+                "Check the execution policy for your account. " + $errors.Result.Trim())
+        }
+    } finally {
+        $child.Dispose()
+    }
+}
+
+function Clear-OldProtectedRelayFiles([string] $Owner, [string] $KeepDirectory) {
+    try {
+        $boot = (Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime
+        $programFiles = [Environment]::GetFolderPath('ProgramFiles')
+        foreach ($directory in (Get-ChildItem -LiteralPath $programFiles -Directory -Filter 'MacInputSwitch-*')) {
+            if ($directory.FullName -eq $KeepDirectory -or $directory.CreationTime -ge $boot -or
+                $directory.Name -notmatch '^MacInputSwitch-[0-9a-f]{32}$' -or
+                ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+            $marker = Join-Path $directory.FullName 'startup-owner'
+            if ((Test-Path -LiteralPath $marker -PathType Leaf) -and ([IO.File]::ReadAllText($marker) -eq $Owner)) {
+                Remove-ProtectedRelayFiles $directory.FullName
+            }
+        }
+    } catch { Write-Warning 'Could not check for previous protected relay folders.' }
 }
 
 function Get-ProtectedSshOptions([string] $Directory) {
@@ -113,6 +155,7 @@ $identity = (Resolve-Path -LiteralPath $IdentityFile).ProviderPath
 if ($InstallStartup) {
     $identityAccount = [Security.Principal.WindowsIdentity]::GetCurrent()
     $user = $identityAccount.Name
+    $startupOwner = "$($identityAccount.User.Value):$Slot"
     $legacyName = if ($Slot -eq 'first') { 'MacInputSwitch Desktop Relay' } else { 'MacInputSwitch Second Relay' }
     $taskName = "$legacyName ($($identityAccount.User.Value))"
     $existing = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
@@ -188,6 +231,7 @@ if ($InstallStartup) {
             }
             $scriptPath = Join-Path $workingDirectory 'Connect-KeyboardRelay.ps1'
             Copy-Item -LiteralPath $PSCommandPath -Destination $scriptPath
+            [IO.File]::WriteAllText((Join-Path $workingDirectory 'startup-owner'), $startupOwner)
             Add-Type -Path (Join-Path $PSScriptRoot 'AbkoKeyboard.cs') `
                 -OutputAssembly (Join-Path $workingDirectory 'AbkoKeyboard.dll')
             $level = 'Highest'
@@ -210,6 +254,7 @@ if ($InstallStartup) {
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
         -RestartCount 10 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     try {
+        Test-StartupScriptPolicy $powershell $scriptPath
         $null = Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal `
             -Settings $settings -Force
     } catch {
@@ -218,6 +263,10 @@ if ($InstallStartup) {
     }
     if ($existing -and $existing.Principal.RunLevel -eq 'Highest' -and $existing.State -ne 'Running') {
         Remove-ProtectedRelayFiles $existing.Actions.WorkingDirectory
+    }
+    if (($RunElevated -or ($existing -and $existing.Principal.RunLevel -eq 'Highest')) -and
+        (!$existing -or $existing.State -ne 'Running')) {
+        Clear-OldProtectedRelayFiles $startupOwner $workingDirectory
     }
     if ($Language -eq 'ko') {
         Write-Output "$taskName 작업을 등록했습니다. 다음 Windows 로그인부터 중계를 실행합니다."
