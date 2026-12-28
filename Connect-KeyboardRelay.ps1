@@ -27,8 +27,21 @@ param(
     [switch] $InstallStartup,
 
     [Parameter(ParameterSetName = 'Relay')]
-    [switch] $SwapLeftWinAlt
+    [switch] $SwapLeftWinAlt,
+
+    [Parameter(ParameterSetName = 'Relay')]
+    [switch] $RunElevated
 )
+
+if ($RunElevated -and !$InstallStartup) {
+    throw '-RunElevated requires -InstallStartup.'
+}
+if ($RunElevated) {
+    $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+    if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw 'Run the installer from an administrator Windows PowerShell.'
+    }
+}
 
 $ErrorActionPreference = 'Stop'
 $languagePath = Join-Path $env:LOCALAPPDATA 'MacInputSwitch/language'
@@ -76,17 +89,46 @@ if ($InstallStartup) {
     }
     if ($LocalMouseName) { $relayArguments.LocalMouseName = $LocalMouseName }
 
-    $script = "& '" + $PSCommandPath.Replace("'", "''") + "'"
+    $scriptPath = $PSCommandPath
+    $workingDirectory = $PSScriptRoot
+    $level = 'Limited'
+    if ($RunElevated) {
+        $knownHosts = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.ssh/known_hosts'
+        if (!(Test-Path -LiteralPath $knownHosts -PathType Leaf)) {
+            throw 'Verify the Mac SSH host key in the current account before installing startup.'
+        }
+
+        $programFiles = [Environment]::GetFolderPath('ProgramFiles')
+        $directoryName = 'MacInputSwitch-' + [Guid]::NewGuid().ToString('N')
+        $workingDirectory = Join-Path $programFiles $directoryName
+        $security = [Security.AccessControl.DirectorySecurity]::new()
+        $security.SetAccessRuleProtection($true, $false)
+        foreach ($sid in 'S-1-5-18', 'S-1-5-32-544') {
+            $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+                [Security.Principal.SecurityIdentifier]::new($sid), 'FullControl',
+                'ContainerInherit, ObjectInherit', 'None', 'Allow'
+            )
+            $security.AddAccessRule($rule)
+        }
+        $null = [IO.Directory]::CreateDirectory($workingDirectory, $security)
+        $scriptPath = Join-Path $workingDirectory 'Connect-KeyboardRelay.ps1'
+        Copy-Item -LiteralPath $PSCommandPath -Destination $scriptPath
+        Copy-Item -LiteralPath $knownHosts -Destination (Join-Path $workingDirectory 'known_hosts')
+        Add-Type -Path (Join-Path $PSScriptRoot 'AbkoKeyboard.cs') `
+            -OutputAssembly (Join-Path $workingDirectory 'AbkoKeyboard.dll')
+        $level = 'Highest'
+    }
+    $script = "& '" + $scriptPath.Replace("'", "''") + "'"
     foreach ($entry in $relayArguments.GetEnumerator()) {
         $script += " -" + $entry.Key + " '" + $entry.Value.Replace("'", "''") + "'"
     }
     if ($SwapLeftWinAlt) { $script += ' -SwapLeftWinAlt' }
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
-    $powershell = Join-Path $env:WINDIR 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    $powershell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell/v1.0/powershell.exe'
     $arguments = "-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $encoded"
-    $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments -WorkingDirectory $PSScriptRoot
+    $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments -WorkingDirectory $workingDirectory
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
-    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel $level
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
         -RestartCount 10 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     $null = Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal `
@@ -99,7 +141,13 @@ if ($InstallStartup) {
     return
 }
 
-Add-Type -Path (Join-Path $PSScriptRoot 'AbkoKeyboard.cs')
+$assembly = Join-Path $PSScriptRoot 'AbkoKeyboard.dll'
+$protectedStartup = Test-Path -LiteralPath $assembly -PathType Leaf
+if ($protectedStartup) {
+    Add-Type -LiteralPath $assembly
+} else {
+    Add-Type -Path (Join-Path $PSScriptRoot 'AbkoKeyboard.cs')
+}
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Devices.Bluetooth.BluetoothLEDevice, Windows.Devices.Bluetooth, ContentType=WindowsRuntime]
 $null = [Windows.Devices.Bluetooth.BluetoothDevice, Windows.Devices.Bluetooth, ContentType=WindowsRuntime]
@@ -138,10 +186,16 @@ function Get-MatchingMouseCount([string] $Filter) {
 }
 
 $start = New-Object System.Diagnostics.ProcessStartInfo
-$start.FileName = Join-Path $env:WINDIR 'System32/OpenSSH/ssh.exe'
-$start.Arguments = ('-T -i "{0}" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes ' +
+$start.FileName = Join-Path ([Environment]::SystemDirectory) 'OpenSSH/ssh.exe'
+$sshOptions = ''
+if ($protectedStartup) {
+    $knownHosts = Join-Path $PSScriptRoot 'known_hosts'
+    $sshOptions = ('-F none -o IdentityAgent=none -o GlobalKnownHostsFile=none ' +
+        '-o "UserKnownHostsFile=\"{0}\"" ') -f $knownHosts
+}
+$start.Arguments = $sshOptions + (('-T -i "{0}" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes ' +
     '-o ConnectTimeout=3 -o ServerAliveInterval=2 -o ServerAliveCountMax=2 {1} ' +
-    '/usr/bin/nc -U ~/Applications/MacInputSwitch/keyboard.sock') -f $identity, $Mac
+    '/usr/bin/nc -U ~/Applications/MacInputSwitch/keyboard.sock') -f $identity, $Mac)
 $start.UseShellExecute = $false
 $start.CreateNoWindow = $true
 $start.RedirectStandardInput = $true

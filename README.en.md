@@ -55,6 +55,8 @@ To start it now, stop any manually launched Windows relay and run **MacInputSwit
 
 While the Mac relay is running, it retries when the keyboard is unavailable and clears Windows peers that stop reporting their status.
 
+To send keystrokes to elevated Windows apps, run your installer command from an administrator Windows PowerShell with `-InstallStartup -RunElevated`. The executable script, input assembly, and verified SSH host keys are copied into an administrator-writable Program Files directory. If the Mac SSH host key rotates, verify the new key and reinstall. To return to standard privileges, register again with `-InstallStartup` alone.
+
 ### Windows modifier layout
 
 The Windows relay uses the standard left Win and Alt mapping and preserves right Alt by default. If you keep the keyboard in Mac layout and want to exchange the left Option and Command positions on Windows, add `-SwapLeftWinAlt` to the Windows command. The option also works with `-InstallStartup`. Right Alt and the Hangul toggle keep their original mappings. macOS continues to handle keys locally when you return to the Mac.
