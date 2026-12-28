@@ -215,8 +215,13 @@ if ($InstallStartup) {
         try {
             [IO.File]::WriteAllText((Join-Path $workingDirectory 'startup-owner'), $startupOwner)
             $protectedKnownHosts = Join-Path $workingDirectory 'known_hosts'
-            Copy-Item -LiteralPath $knownHosts -Destination $protectedKnownHosts
-            (Get-Item -LiteralPath $protectedKnownHosts).IsReadOnly = $false
+            $sourceKeys = [IO.File]::OpenRead($knownHosts)
+            try {
+                $targetKeys = [IO.File]::Open($protectedKnownHosts, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+                try { $sourceKeys.CopyTo($targetKeys) } finally { $targetKeys.Dispose() }
+            } finally {
+                $sourceKeys.Dispose()
+            }
             $probe = New-Object System.Diagnostics.ProcessStartInfo
             $probe.FileName = Join-Path ([Environment]::SystemDirectory) 'OpenSSH/ssh.exe'
             $probe.Arguments = (Get-ProtectedSshOptions $workingDirectory) +
