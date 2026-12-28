@@ -27,7 +27,7 @@ Logitech Flow로 커서를 화면 끝에 밀거나 마우스 밑면의 **Easy-Sw
 
 ### 맥 백그라운드 중계 관리
 
-같은 파일을 다시 열면 실행 상태가 표시됩니다. 종료와 상태 확인에도 같은 파일을 사용합니다. 맥을 재시동한 뒤에는 파일을 다시 실행합니다.
+같은 파일을 다시 열면 실행 상태가 표시됩니다. 종료와 상태 확인에도 같은 파일을 사용합니다. 로그인 자동 시작을 설치하지 않았다면 맥을 재시동한 뒤 파일을 다시 실행합니다.
 
 ```bash
 /bin/bash ~/Applications/MacInputSwitch/Start-KeyboardRelay.command --status
@@ -35,6 +35,34 @@ Logitech Flow로 커서를 화면 끝에 밀거나 마우스 밑면의 **Easy-Sw
 ```
 
 중계 상태 로그는 같은 폴더의 `KeyboardRelay.log`에서 볼 수 있습니다. 터미널에서 직접 문제를 확인할 때는 `--foreground`로 시작하고 Ctrl+C로 종료합니다. 이전 버전을 터미널에서 실행 중이면 Ctrl+C로 먼저 종료한 뒤 새 버전을 실행하세요.
+
+### 맥 로그인 시 자동 시작
+
+앱코 ACH105를 맥에 연결하고 터미널의 입력 모니터링을 허용한 상태에서 기존 중계가 동작하는지 먼저 확인합니다. 맥에 로그인한 상태에서 설치 명령을 한 번 실행하고 관리자 암호를 입력합니다.
+
+```bash
+/bin/bash ~/Applications/MacInputSwitch/Install-KeyboardRelayLogin.command
+```
+
+다른 로지텍 모델을 사용하면 설치 명령에 `--mouse "제품 이름"`을 붙입니다. 다음 로그인부터 터미널이 백그라운드 중계 실행 파일을 엽니다. 관리자 승인 범위는 시스템 폴더에 설치된 전용 도우미로 ACH105 중계를 실행하는 명령에 한정됩니다. 자동 시작을 끄고 도우미를 제거하려면 설치한 맥 계정에서 같은 명령에 `--remove`를 붙입니다. 제거 명령을 실행해도 사용 중인 중계는 계속 동작합니다. 중계까지 끄려면 `Start-KeyboardRelay.command --stop`을, 수동으로 시작하려면 `Start-KeyboardRelay.command`를 실행합니다.
+
+### 윈도우 로그인 시 자동 시작
+
+윈도우 중계 파일을 계속 쓸 폴더에 둔 뒤, 평소 실행 명령에 `-InstallStartup`을 추가해 한 번 실행합니다. 현재 윈도우 계정의 작업 스케줄러에 등록되며 다음 로그인부터 창 없이 실행됩니다. 기존 설치에서 맥 주소, SSH 키 경로, 마우스 모델을 바꿨다면 새 옵션으로 다시 등록하세요.
+
+```powershell
+.\Connect-KeyboardRelay.ps1 -Mac user@mac-host -IdentityFile "$env:USERPROFILE\.ssh\your_key" -Slot first -InstallStartup
+```
+
+지금 시작하려면 수동으로 켜 둔 윈도우 중계를 먼저 종료하고 작업 스케줄러에서 **MacInputSwitch Desktop Relay**를 실행하세요. `-Slot second`의 작업 이름은 **MacInputSwitch Second Relay**입니다. 자동 시작을 끄려면 작업 스케줄러에서 해당 작업을 사용 안 함으로 바꾸세요.
+
+키보드가 잠시 끊기면 중계가 다시 연결을 시도하고, 상태 보고가 끊긴 윈도우 연결도 정리합니다.
+
+관리자 권한으로 연 앱에도 키보드 입력을 보내려면 관리자 Windows PowerShell에서 평소 설치 명령에 `-InstallStartup -RunElevated`를 붙여 실행합니다. 실행 파일, 입력 모듈, 검증된 SSH 호스트 키 목록은 관리자만 수정할 수 있는 Program Files 폴더에 복사됩니다. 맥의 SSH 호스트 키가 정상적으로 교체되면 새 키를 확인한 뒤 다시 등록하세요. 일반 권한으로 복귀하려면 관리자 PowerShell에서 `-InstallStartup`만 사용해 다시 등록합니다. 기존 작업이 실행 중이면 새 설정은 다음 작업 실행부터 적용됩니다. 새 작업 이름에는 다른 계정의 작업과 구분할 수 있도록 계정 SID가 붙습니다.
+
+### 윈도우 보조키 배열
+
+윈도우 중계는 기본값으로 왼쪽 Win·Alt의 표준 매핑과 오른쪽 Alt를 유지합니다. 키보드를 Mac 배열로 운용하면서 왼쪽 Option과 Command 위치를 윈도우에서 교환하려면 윈도우 시작 명령에 `-SwapLeftWinAlt`를 추가합니다. 로그인 자동 시작을 등록할 때도 같은 옵션을 사용할 수 있습니다. 이 옵션은 오른쪽 Alt와 한영키에 영향을 주지 않습니다. 맥에서 입력할 때는 macOS가 키를 처리합니다.
 
 ## 다른 장치 연결
 

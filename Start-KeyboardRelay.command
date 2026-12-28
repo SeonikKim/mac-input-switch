@@ -78,17 +78,9 @@ if [[ $mode == relay && -S $base/keyboard.sock ]]; then
 fi
 
 mkdir -p "$base/bin"
-toolchain=/Library/Developer/CommandLineTools
 output=$(mktemp "$base/bin/abko-access.XXXXXX")
 trap 'rm -f "$output"' EXIT
-if [[ -x $toolchain/usr/bin/clang ]]; then
-    "$toolchain/usr/bin/clang" -isysroot "$toolchain/SDKs/MacOSX.sdk" \
-        -Wall -Wextra -Werror "$base/AbkoAccess.c" -framework IOKit -framework CoreFoundation -o "$output"
-else
-    /usr/bin/xcrun --sdk macosx clang \
-        -Wall -Wextra -Werror "$base/AbkoAccess.c" -framework IOKit -framework CoreFoundation -o "$output"
-fi
-chmod 700 "$output"
+/bin/bash "$base/build-relay-helper.sh" "$base" "$output"
 if [[ $mode != relay ]]; then
     "$output" "$mode"
     exit

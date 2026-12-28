@@ -24,7 +24,7 @@
 
 ### Manage the Mac background relay
 
-Open the same launcher again to check whether the relay is running. Run the launcher again after restarting your Mac.
+Open the same launcher again to check whether the relay is running. Run the launcher again after restarting your Mac if you have not enabled sign-in startup.
 
 ```bash
 /bin/bash ~/Applications/MacInputSwitch/Start-KeyboardRelay.command --status
@@ -32,6 +32,34 @@ Open the same launcher again to check whether the relay is running. Run the laun
 ```
 
 The launcher writes status messages to `KeyboardRelay.log` in the project folder. Use `--foreground` to troubleshoot in the terminal and stop that session with Ctrl+C. When upgrading from a relay already running in a terminal, stop it with Ctrl+C before starting the new version.
+
+### Start the Mac relay at sign-in
+
+Pair the ABKO ACH105 with the Mac, allow Terminal in Input Monitoring, and verify that the manual relay works. While signed in to the Mac desktop, run the installer once and enter your administrator password.
+
+```bash
+/bin/bash ~/Applications/MacInputSwitch/Install-KeyboardRelayLogin.command
+```
+
+For a different Logitech model, add `--mouse "device name"` to the Mac installer. At the next sign-in, Terminal opens the relay launcher and the relay runs in the background. The administrator approval is limited to running the system-installed HID helper in ACH105 relay mode. From the account that installed it, run the installer with `--remove` to disable sign-in startup and remove the helper. An active relay keeps running after removal. Use `Start-KeyboardRelay.command --stop` to stop it or `Start-KeyboardRelay.command` to start it manually.
+
+### Start the Windows relay at sign-in
+
+Keep the Windows relay files in a permanent folder and run your usual command once with `-InstallStartup`. The relay starts in the background the next time you sign in to this Windows account. Register it again if the Mac address, SSH key path, or mouse model changes.
+
+```powershell
+.\Connect-KeyboardRelay.ps1 -Mac user@mac-host -IdentityFile "$env:USERPROFILE\.ssh\your_key" -Slot first -InstallStartup
+```
+
+To start it now, stop any manually launched Windows relay and run **MacInputSwitch Desktop Relay** in Task Scheduler. The task for `-Slot second` is **MacInputSwitch Second Relay**. Disable the task in Task Scheduler to turn off automatic startup.
+
+While the Mac relay is running, it retries when the keyboard is unavailable and clears Windows peers that stop reporting their status.
+
+To send keystrokes to elevated Windows apps, run your installer command from an administrator Windows PowerShell with `-InstallStartup -RunElevated`. The executable script, input assembly, and verified SSH host keys are copied into an administrator-writable Program Files directory. If the Mac SSH host key rotates, verify the new key and reinstall. To return to standard privileges, register again from administrator PowerShell with `-InstallStartup` alone. If the previous task is running, the new settings take effect the next time the task starts. New task names include the Windows account SID to distinguish tasks on shared desktops.
+
+### Windows modifier layout
+
+The Windows relay uses the standard left Win and Alt mapping and preserves right Alt by default. If you keep the keyboard in Mac layout and want to exchange the left Option and Command positions on Windows, add `-SwapLeftWinAlt` to the Windows command. The option also works with `-InstallStartup`. Right Alt and the Hangul toggle keep their original mappings. macOS continues to handle keys locally when you return to the Mac.
 
 ## Device selection
 
