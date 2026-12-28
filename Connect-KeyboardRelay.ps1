@@ -96,6 +96,19 @@ function Get-ProtectedSshOptions([string] $Directory) {
         '-o "UserKnownHostsFile=\"{0}\"" ') -f $knownHosts
 }
 
+function Get-MouseModel([string] $Name) {
+    $model = ($Name.Trim() -replace '^(Logitech|Logi) ', '').ToLowerInvariant()
+    if ($model -eq 'mx master 4 b') { return 'mx master 4' }
+    return $model
+}
+
+$model = Get-MouseModel $MouseName
+if (-not $model -or [Text.Encoding]::UTF8.GetByteCount($model) -gt 240) {
+    throw 'MouseName must contain a Bluetooth model name of up to 240 UTF-8 bytes.'
+}
+$localModel = $model
+if ($LocalMouseName) { $localModel = Get-MouseModel $LocalMouseName }
+
 $identity = (Resolve-Path -LiteralPath $IdentityFile).ProviderPath
 if ($InstallStartup) {
     $identityAccount = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -183,9 +196,9 @@ if ($InstallStartup) {
             throw
         }
     }
-    $script = "& '" + $scriptPath.Replace("'", "''") + "'"
+    $script = "& '" + [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($scriptPath) + "'"
     foreach ($entry in $relayArguments.GetEnumerator()) {
-        $script += " -" + $entry.Key + " '" + $entry.Value.Replace("'", "''") + "'"
+        $script += " -" + $entry.Key + " '" + [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($entry.Value) + "'"
     }
     if ($SwapLeftWinAlt) { $script += ' -SwapLeftWinAlt' }
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
@@ -203,11 +216,7 @@ if ($InstallStartup) {
         if ($RunElevated) { Remove-ProtectedRelayFiles $workingDirectory }
         throw
     }
-    if ($existing -and $existing.Principal.RunLevel -eq 'Highest') {
-        if ($existing.State -eq 'Running') {
-            Stop-ScheduledTask -TaskName $taskName
-            Start-ScheduledTask -TaskName $taskName
-        }
+    if ($existing -and $existing.Principal.RunLevel -eq 'Highest' -and $existing.State -ne 'Running') {
         Remove-ProtectedRelayFiles $existing.Actions.WorkingDirectory
     }
     if ($Language -eq 'ko') {
@@ -241,18 +250,6 @@ $classicSelector = [Windows.Devices.Bluetooth.BluetoothDevice]::GetDeviceSelecto
     [Windows.Devices.Bluetooth.BluetoothConnectionStatus]::Connected
 )
 
-function Get-MouseModel([string] $Name) {
-    $model = ($Name.Trim() -replace '^(Logitech|Logi) ', '').ToLowerInvariant()
-    if ($model -eq 'mx master 4 b') { return 'mx master 4' }
-    return $model
-}
-
-$model = Get-MouseModel $MouseName
-if (-not $model -or [Text.Encoding]::UTF8.GetByteCount($model) -gt 240) {
-    throw 'MouseName must contain a Bluetooth model name of up to 240 UTF-8 bytes.'
-}
-$localModel = $model
-if ($LocalMouseName) { $localModel = Get-MouseModel $LocalMouseName }
 $hello = "HELLO $Slot"
 if ($model -ne 'mx master 4') { $hello += ' ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($model)) }
 

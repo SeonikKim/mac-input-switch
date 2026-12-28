@@ -41,7 +41,7 @@ Pair the ABKO ACH105 with the Mac, allow Terminal in Input Monitoring, and verif
 /bin/bash ~/Applications/MacInputSwitch/Install-KeyboardRelayLogin.command
 ```
 
-For a different Logitech model, add `--mouse "device name"` to the Mac installer. At the next sign-in, Terminal opens the relay launcher and the relay runs in the background. The administrator approval is limited to running the system-installed HID helper in ACH105 relay mode. Run the installer with `--remove` to disable sign-in startup and remove the helper. Use `Start-KeyboardRelay.command` to start the relay manually.
+For a different Logitech model, add `--mouse "device name"` to the Mac installer. At the next sign-in, Terminal opens the relay launcher and the relay runs in the background. The administrator approval is limited to running the system-installed HID helper in ACH105 relay mode. From the account that installed it, run the installer with `--remove` to disable sign-in startup and remove the helper. Use `Start-KeyboardRelay.command` to start the relay manually.
 
 ### Start the Windows relay at sign-in
 
@@ -55,7 +55,7 @@ To start it now, stop any manually launched Windows relay and run **MacInputSwit
 
 While the Mac relay is running, it retries when the keyboard is unavailable and clears Windows peers that stop reporting their status.
 
-To send keystrokes to elevated Windows apps, run your installer command from an administrator Windows PowerShell with `-InstallStartup -RunElevated`. The executable script, input assembly, and verified SSH host keys are copied into an administrator-writable Program Files directory. If the Mac SSH host key rotates, verify the new key and reinstall. To return to standard privileges, register again from administrator PowerShell with `-InstallStartup` alone. New task names include the Windows account SID to distinguish tasks on shared desktops.
+To send keystrokes to elevated Windows apps, run your installer command from an administrator Windows PowerShell with `-InstallStartup -RunElevated`. The executable script, input assembly, and verified SSH host keys are copied into an administrator-writable Program Files directory. If the Mac SSH host key rotates, verify the new key and reinstall. To return to standard privileges, register again from administrator PowerShell with `-InstallStartup` alone. If the previous task is running, the new settings take effect the next time the task starts. New task names include the Windows account SID to distinguish tasks on shared desktops.
 
 ### Windows modifier layout
 

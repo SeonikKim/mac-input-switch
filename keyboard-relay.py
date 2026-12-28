@@ -68,6 +68,7 @@ def main():
     parser.add_argument("--mouse", default=DEFAULT_MOUSE, help="Logitech Bluetooth mouse model")
     parser.add_argument("--language", choices=("en", "ko"), help=argparse.SUPPRESS)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--validate-mouse", action="store_true", help=argparse.SUPPRESS)
     mode.add_argument("--status", action="store_true")
     mode.add_argument("--stop", action="store_true")
     mode.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
@@ -80,6 +81,8 @@ def main():
     mouse = mouse_model(args.mouse)
     if not mouse or len(mouse.encode("utf-8")) > 240:
         parser.error("--mouse requires a Bluetooth model name of up to 240 UTF-8 bytes")
+    if args.validate_mouse:
+        return 0
     if args.login_relay:
         helper = "/Library/PrivilegedHelperTools/local.mac-input-switch.abko-access"
         grabber = subprocess.Popen(

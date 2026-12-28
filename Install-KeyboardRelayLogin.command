@@ -14,10 +14,21 @@ if [[ ! $account =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ || $(id -u) == 0 ]]; then
     exit 1
 fi
 if [[ ${1:-} == --remove && $# == 1 ]]; then
+    /usr/bin/sudo /bin/bash -s -- "$rule" "$helper" "$account" <<'REMOVE'
+set -euo pipefail
+rule=$1 helper=$2 account=$3
+if [[ -e $rule || -L $rule || -e $helper || -L $helper ]]; then
+    if [[ ! -f $rule || -L $rule ]] ||
+        ! /usr/bin/grep -Fxq -- "$account ALL=(root) NOPASSWD: $helper relay ACH105" "$rule"; then
+        printf '%s\n' 'Remove login startup from the desktop account that installed it.' >&2
+        exit 1
+    fi
+    /bin/rm -f "$rule" "$helper"
+fi
+REMOVE
     result=0
     /bin/launchctl bootout "$domain/$label" 2>/dev/null || true
     /bin/rm -f "$agent" "$base/login-mouse" || result=1
-    /usr/bin/sudo /bin/rm -f "$rule" "$helper" || result=1
     "$base/Start-KeyboardRelay.command" --stop || result=1
     exit "$result"
 fi
@@ -26,16 +37,27 @@ if [[ $# == 2 && $1 == --mouse && -n $2 && $2 != *$'\n'* ]]; then
     mouse=$2
     shift 2
 fi
-if [[ $# != 0 || ! -x "$base/bin/abko-access" || ! -x "$base/Start-KeyboardRelayAtLogin.command" ]]; then
-    printf '%s\n' 'Install the project in ~/Applications/MacInputSwitch and run the normal relay once before installing login startup.' >&2
+if [[ $# != 0 || ! -r "$base/build-relay-helper.sh" || ! -x "$base/Start-KeyboardRelayAtLogin.command" ]]; then
+    printf '%s\n' 'Install the project in ~/Applications/MacInputSwitch before installing login startup.' >&2
     exit 1
 fi
 if [[ -e $helper || -e $rule || -e $agent ]]; then
     printf '%s\n' 'Remove the previous login installation with --remove before reinstalling.' >&2
     exit 1
 fi
+python=$(command -v python3 || true)
+if [[ -x /opt/homebrew/bin/python3 ]]; then python=/opt/homebrew/bin/python3; fi
+if [[ -z $python ]]; then
+    printf '%s\n' 'Install Python 3.8 or newer.' >&2
+    exit 1
+fi
+"$python" "$base/keyboard-relay.py" --validate-mouse --mouse "$mouse"
 /bin/launchctl print "$domain" >/dev/null
-/usr/bin/sudo /bin/bash -s -- "$base/bin/abko-access" "$helper" "$rule" "$account" <<'INSTALL'
+mkdir -p "$base/bin"
+output=$(mktemp "$base/bin/abko-access.XXXXXX")
+trap 'rm -f "$output"' EXIT
+/bin/bash "$base/build-relay-helper.sh" "$base" "$output"
+/usr/bin/sudo /bin/bash -s -- "$output" "$helper" "$rule" "$account" <<'INSTALL'
 set -euo pipefail
 source=$1 helper=$2 rule=$3 account=$4
 [[ ! -e $helper && ! -e $rule ]]
@@ -54,6 +76,7 @@ fi
 INSTALL
 
 rollback() {
+    /bin/rm -f "$output"
     /bin/launchctl bootout "$domain/$label" 2>/dev/null || true
     /bin/rm -f "$agent" "$base/login-mouse"
     /usr/bin/sudo /bin/rm -f "$rule" "$helper"
@@ -74,6 +97,7 @@ for argument in /usr/bin/open -g -a Terminal "$base/Start-KeyboardRelayAtLogin.c
     /usr/bin/plutil -insert "ProgramArguments.$index" -string "$argument" "$agent"
     index=$((index + 1))
 done
+mv -f "$output" "$base/bin/abko-access"
 /bin/launchctl bootstrap "$domain" "$agent"
 trap - EXIT
 printf '%s\n' 'Login startup installed. To test it now, stop the current relay and run the login launcher from the Mac desktop.'
