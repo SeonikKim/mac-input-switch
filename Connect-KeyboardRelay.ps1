@@ -213,7 +213,10 @@ if ($InstallStartup) {
         }
         $null = [IO.Directory]::CreateDirectory($workingDirectory, $security)
         try {
-            Copy-Item -LiteralPath $knownHosts -Destination (Join-Path $workingDirectory 'known_hosts')
+            [IO.File]::WriteAllText((Join-Path $workingDirectory 'startup-owner'), $startupOwner)
+            $protectedKnownHosts = Join-Path $workingDirectory 'known_hosts'
+            Copy-Item -LiteralPath $knownHosts -Destination $protectedKnownHosts
+            (Get-Item -LiteralPath $protectedKnownHosts).IsReadOnly = $false
             $probe = New-Object System.Diagnostics.ProcessStartInfo
             $probe.FileName = Join-Path ([Environment]::SystemDirectory) 'OpenSSH/ssh.exe'
             $probe.Arguments = (Get-ProtectedSshOptions $workingDirectory) +
@@ -237,7 +240,6 @@ if ($InstallStartup) {
             }
             $scriptPath = Join-Path $workingDirectory 'Connect-KeyboardRelay.ps1'
             Copy-Item -LiteralPath $PSCommandPath -Destination $scriptPath
-            [IO.File]::WriteAllText((Join-Path $workingDirectory 'startup-owner'), $startupOwner)
             Add-Type -Path (Join-Path $PSScriptRoot 'AbkoKeyboard.cs') `
                 -OutputAssembly (Join-Path $workingDirectory 'AbkoKeyboard.dll')
             $level = 'Highest'
