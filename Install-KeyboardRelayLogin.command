@@ -14,11 +14,17 @@ if [[ ! $account =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ || $(id -u) == 0 ]]; then
     exit 1
 fi
 if [[ ${1:-} == --remove && $# == 1 ]]; then
-    "$base/Start-KeyboardRelay.command" --stop
+    result=0
     /bin/launchctl bootout "$domain/$label" 2>/dev/null || true
-    /usr/bin/sudo /bin/rm -f "$rule" "$helper"
-    /bin/rm -f "$agent"
-    exit 0
+    /bin/rm -f "$agent" "$base/login-mouse" || result=1
+    /usr/bin/sudo /bin/rm -f "$rule" "$helper" || result=1
+    "$base/Start-KeyboardRelay.command" --stop || result=1
+    exit "$result"
+fi
+mouse='MX Master 4'
+if [[ $# == 2 && $1 == --mouse && -n $2 && $2 != *$'\n'* ]]; then
+    mouse=$2
+    shift 2
 fi
 if [[ $# != 0 || ! -x "$base/bin/abko-access" || ! -x "$base/Start-KeyboardRelayAtLogin.command" ]]; then
     printf '%s\n' 'Install the project in ~/Applications/MacInputSwitch and run the normal relay once before installing login startup.' >&2
@@ -49,14 +55,15 @@ INSTALL
 
 rollback() {
     /bin/launchctl bootout "$domain/$label" 2>/dev/null || true
-    /bin/rm -f "$agent"
+    /bin/rm -f "$agent" "$base/login-mouse"
     /usr/bin/sudo /bin/rm -f "$rule" "$helper"
 }
 trap rollback EXIT
 mkdir -p "$HOME/Library/LaunchAgents"
-if ! /usr/bin/sudo -n -l "$helper" relay ACH105 >/dev/null; then
+if [[ $(/usr/bin/sudo -kn "$helper" relay ACH105 </dev/null) != STARTED ]]; then
     exit 1
 fi
+(umask 077; printf '%s\n' "$mouse" > "$base/login-mouse")
 /usr/bin/plutil -create xml1 "$agent"
 /usr/bin/plutil -insert Label -string "$label" "$agent"
 /usr/bin/plutil -insert RunAtLoad -bool true "$agent"

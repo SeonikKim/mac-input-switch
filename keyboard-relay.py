@@ -274,6 +274,9 @@ def run(listener, select, keyboard, mouse, grabber, ready_fd):
                             slot = peers[active][0]
                             say(f"Keyboard routed to {slot}.", f"키보드 입력을 {slot} 윈도우로 전환했습니다.")
                         elif line == b"FAILED" and active in peers:
+                            if active_ready:
+                                active_ready = False
+                                send(active, b"RESET\n")
                             if retry_keyboard_at is None:
                                 say("Waiting for the Bluetooth keyboard.", "블루투스 키보드 연결을 기다리는 중입니다.")
                             retry_keyboard_at = time.monotonic() + KEYBOARD_RETRY

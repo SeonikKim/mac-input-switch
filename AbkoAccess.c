@@ -140,12 +140,12 @@ static int enumerate(bool mouse, const char *requested, struct Model *selected,
     return result;
 }
 
-static IOHIDDeviceRef find_keyboard(const char *requested, struct Model *model)
+static IOHIDDeviceRef find_keyboard(const char *requested, struct Model *model, bool quiet)
 {
     IOHIDDeviceRef device = NULL;
     int result = enumerate(false, requested, model, &device, false);
-    if (result == 1) fprintf(stderr, "No matching Bluetooth keyboard is connected to this Mac.\n");
-    if (result == 2) fprintf(stderr, "Could not select one Bluetooth keyboard; use --list-keyboards and --keyboard NAME.\n");
+    if (!quiet && result == 1) fprintf(stderr, "No matching Bluetooth keyboard is connected to this Mac.\n");
+    if (!quiet && result == 2) fprintf(stderr, "Could not select one Bluetooth keyboard; use --list-keyboards and --keyboard NAME.\n");
     return device;
 }
 
@@ -171,12 +171,20 @@ static void release_keyboard(IOHIDDeviceRef keyboard)
     CFRelease(keyboard);
 }
 
+static void keyboard_removed(void *context, IOReturn result, void *sender)
+{
+    (void)result;
+    (void)sender;
+    *(bool *)context = true;
+}
+
 static int relay(const char *requested)
 {
     struct Model model = {0};
     IOHIDDeviceRef keyboard = NULL;
     struct pollfd input = {STDIN_FILENO, POLLIN, 0};
     double lease = 0;
+    bool removed = false;
     puts("STARTED");
     fflush(stdout);
     for (;;) {
@@ -184,6 +192,13 @@ static int relay(const char *requested)
         if (keyboard) {
             if (now > lease) break;
             CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, false);
+            if (removed) {
+                release_keyboard(keyboard);
+                keyboard = NULL;
+                removed = false;
+                puts("FAILED");
+                fflush(stdout);
+            }
         }
         int ready = poll(&input, 1, keyboard ? 0 : 1000);
         if (ready < 0) break;
@@ -196,8 +211,9 @@ static int relay(const char *requested)
         } else if (command == '2' && keyboard) {
             lease = now + 3;
         } else if (command == '1' && !keyboard) {
-            keyboard = find_keyboard(model.name[0] ? NULL : requested, &model);
+            keyboard = find_keyboard(model.name[0] ? NULL : requested, &model, true);
             if (keyboard && IOHIDDeviceOpen(keyboard, kIOHIDOptionsTypeSeizeDevice) == kIOReturnSuccess) {
+                IOHIDDeviceRegisterRemovalCallback(keyboard, keyboard_removed, &removed);
                 IOHIDDeviceRegisterInputValueCallback(keyboard, key_changed, NULL);
                 IOHIDDeviceScheduleWithRunLoop(keyboard, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode);
                 lease = now + 3;
@@ -227,7 +243,7 @@ int main(int argc, char **argv)
         return 2;
     }
     struct Model model = {0};
-    IOHIDDeviceRef keyboard = find_keyboard(requested, &model);
+    IOHIDDeviceRef keyboard = find_keyboard(requested, &model, false);
     if (!keyboard) return 1;
     if (strcmp(argv[1], "select") == 0) {
         puts(model.name);

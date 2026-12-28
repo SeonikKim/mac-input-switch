@@ -77,10 +77,49 @@ if ($SetLanguage) {
     return
 }
 
+function Remove-ProtectedRelayFiles([string] $Directory) {
+    if (!$Directory) { return }
+    $programFiles = [Environment]::GetFolderPath('ProgramFiles')
+    if ((Split-Path -Parent $Directory) -ne $programFiles -or
+        (Split-Path -Leaf $Directory) -notmatch '^MacInputSwitch-[0-9a-f]{32}$') { return }
+    $item = Get-Item -LiteralPath $Directory -ErrorAction SilentlyContinue
+    if (!$item -or !$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+    foreach ($file in 'Connect-KeyboardRelay.ps1', 'known_hosts', 'AbkoKeyboard.dll') {
+        Remove-Item -LiteralPath (Join-Path $Directory $file) -Force -ErrorAction SilentlyContinue
+    }
+    try { [IO.Directory]::Delete($Directory) } catch { Write-Warning "Could not remove the previous relay folder." }
+}
+
+function Get-ProtectedSshOptions([string] $Directory) {
+    $knownHosts = Join-Path $Directory 'known_hosts'
+    return ('-F none -o IdentityAgent=none -o GlobalKnownHostsFile=none ' +
+        '-o "UserKnownHostsFile=\"{0}\"" ') -f $knownHosts
+}
+
 $identity = (Resolve-Path -LiteralPath $IdentityFile).ProviderPath
 if ($InstallStartup) {
-    $taskName = if ($Slot -eq 'first') { 'MacInputSwitch Desktop Relay' } else { 'MacInputSwitch Second Relay' }
-    $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $identityAccount = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $user = $identityAccount.Name
+    $legacyName = if ($Slot -eq 'first') { 'MacInputSwitch Desktop Relay' } else { 'MacInputSwitch Second Relay' }
+    $taskName = "$legacyName ($($identityAccount.User.Value))"
+    $existing = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    if (!$existing) {
+        $legacy = Get-ScheduledTask -TaskName $legacyName -ErrorAction SilentlyContinue
+        if ($legacy) {
+            $legacySid = $legacy.Principal.UserId
+            if ($legacySid -notlike 'S-1-*') {
+                try {
+                    $legacySid = [Security.Principal.NTAccount]::new($legacySid).Translate(
+                        [Security.Principal.SecurityIdentifier]
+                    ).Value
+                } catch { $legacySid = $null }
+            }
+            if ($legacySid -eq $identityAccount.User.Value) {
+                $taskName = $legacyName
+                $existing = $legacy
+            }
+        }
+    }
     $relayArguments = @{
         Mac = $Mac
         IdentityFile = $identity
@@ -111,12 +150,38 @@ if ($InstallStartup) {
             $security.AddAccessRule($rule)
         }
         $null = [IO.Directory]::CreateDirectory($workingDirectory, $security)
-        $scriptPath = Join-Path $workingDirectory 'Connect-KeyboardRelay.ps1'
-        Copy-Item -LiteralPath $PSCommandPath -Destination $scriptPath
-        Copy-Item -LiteralPath $knownHosts -Destination (Join-Path $workingDirectory 'known_hosts')
-        Add-Type -Path (Join-Path $PSScriptRoot 'AbkoKeyboard.cs') `
-            -OutputAssembly (Join-Path $workingDirectory 'AbkoKeyboard.dll')
-        $level = 'Highest'
+        try {
+            Copy-Item -LiteralPath $knownHosts -Destination (Join-Path $workingDirectory 'known_hosts')
+            $probe = New-Object System.Diagnostics.ProcessStartInfo
+            $probe.FileName = Join-Path ([Environment]::SystemDirectory) 'OpenSSH/ssh.exe'
+            $probe.Arguments = (Get-ProtectedSshOptions $workingDirectory) +
+                (('-T -i "{0}" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes ' +
+                '-o ConnectTimeout=5 {1} /usr/bin/true') -f $identity, $Mac)
+            $probe.UseShellExecute = $false
+            $probe.CreateNoWindow = $true
+            $probe.RedirectStandardError = $true
+            $command = [Diagnostics.Process]::Start($probe)
+            try {
+                $errorText = $command.StandardError.ReadToEndAsync()
+                if (!$command.WaitForExit(10000)) {
+                    $command.Kill()
+                    throw 'The SSH authentication check timed out.'
+                }
+                if ($command.ExitCode -ne 0) {
+                    throw "Automatic SSH sign-in failed. $($errorText.Result.Trim())"
+                }
+            } finally {
+                $command.Dispose()
+            }
+            $scriptPath = Join-Path $workingDirectory 'Connect-KeyboardRelay.ps1'
+            Copy-Item -LiteralPath $PSCommandPath -Destination $scriptPath
+            Add-Type -Path (Join-Path $PSScriptRoot 'AbkoKeyboard.cs') `
+                -OutputAssembly (Join-Path $workingDirectory 'AbkoKeyboard.dll')
+            $level = 'Highest'
+        } catch {
+            Remove-ProtectedRelayFiles $workingDirectory
+            throw
+        }
     }
     $script = "& '" + $scriptPath.Replace("'", "''") + "'"
     foreach ($entry in $relayArguments.GetEnumerator()) {
@@ -131,8 +196,20 @@ if ($InstallStartup) {
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel $level
     $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
         -RestartCount 10 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    $null = Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal `
-        -Settings $settings -Force
+    try {
+        $null = Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal `
+            -Settings $settings -Force
+    } catch {
+        if ($RunElevated) { Remove-ProtectedRelayFiles $workingDirectory }
+        throw
+    }
+    if ($existing -and $existing.Principal.RunLevel -eq 'Highest') {
+        if ($existing.State -eq 'Running') {
+            Stop-ScheduledTask -TaskName $taskName
+            Start-ScheduledTask -TaskName $taskName
+        }
+        Remove-ProtectedRelayFiles $existing.Actions.WorkingDirectory
+    }
     if ($Language -eq 'ko') {
         Write-Output "$taskName 작업을 등록했습니다. 다음 Windows 로그인부터 중계를 실행합니다."
     } else {
@@ -188,11 +265,7 @@ function Get-MatchingMouseCount([string] $Filter) {
 $start = New-Object System.Diagnostics.ProcessStartInfo
 $start.FileName = Join-Path ([Environment]::SystemDirectory) 'OpenSSH/ssh.exe'
 $sshOptions = ''
-if ($protectedStartup) {
-    $knownHosts = Join-Path $PSScriptRoot 'known_hosts'
-    $sshOptions = ('-F none -o IdentityAgent=none -o GlobalKnownHostsFile=none ' +
-        '-o "UserKnownHostsFile=\"{0}\"" ') -f $knownHosts
-}
+if ($protectedStartup) { $sshOptions = Get-ProtectedSshOptions $PSScriptRoot }
 $start.Arguments = $sshOptions + (('-T -i "{0}" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes ' +
     '-o ConnectTimeout=3 -o ServerAliveInterval=2 -o ServerAliveCountMax=2 {1} ' +
     '/usr/bin/nc -U ~/Applications/MacInputSwitch/keyboard.sock') -f $identity, $Mac)
