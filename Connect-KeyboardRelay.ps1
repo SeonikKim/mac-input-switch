@@ -84,7 +84,13 @@ function Remove-ProtectedRelayFiles([string] $Directory) {
         (Split-Path -Leaf $Directory) -notmatch '^MacInputSwitch-[0-9a-f]{32}$') { return }
     $item = Get-Item -LiteralPath $Directory -ErrorAction SilentlyContinue
     if (!$item -or !$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
-    foreach ($file in 'Connect-KeyboardRelay.ps1', 'known_hosts', 'AbkoKeyboard.dll', 'startup-owner') {
+    try {
+        # The running relay holds this file open without delete sharing.
+        [IO.File]::Delete((Join-Path $Directory 'known_hosts'))
+    } catch [IO.IOException], [UnauthorizedAccessException] {
+        return
+    }
+    foreach ($file in 'Connect-KeyboardRelay.ps1', 'AbkoKeyboard.dll', 'startup-owner') {
         Remove-Item -LiteralPath (Join-Path $Directory $file) -Force -ErrorAction SilentlyContinue
     }
     try { [IO.Directory]::Delete($Directory) } catch { Write-Warning "Could not remove the previous relay folder." }
@@ -155,7 +161,7 @@ $identity = (Resolve-Path -LiteralPath $IdentityFile).ProviderPath
 if ($InstallStartup) {
     $identityAccount = [Security.Principal.WindowsIdentity]::GetCurrent()
     $user = $identityAccount.Name
-    $startupOwner = "$($identityAccount.User.Value):$Slot"
+    $startupOwner = "$($identityAccount.User.Value):${Slot}:locked-host-keys"
     $legacyName = if ($Slot -eq 'first') { 'MacInputSwitch Desktop Relay' } else { 'MacInputSwitch Second Relay' }
     $taskName = "$legacyName ($($identityAccount.User.Value))"
     $existing = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
@@ -279,6 +285,8 @@ if ($InstallStartup) {
 $assembly = Join-Path $PSScriptRoot 'AbkoKeyboard.dll'
 $protectedStartup = Test-Path -LiteralPath $assembly -PathType Leaf
 if ($protectedStartup) {
+    # Keep the verified keys available for all reconnects, even if the task was removed.
+    $hostKeysLock = [IO.File]::OpenRead((Join-Path $PSScriptRoot 'known_hosts'))
     Add-Type -LiteralPath $assembly
 } else {
     Add-Type -Path (Join-Path $PSScriptRoot 'AbkoKeyboard.cs')
