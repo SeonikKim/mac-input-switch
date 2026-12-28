@@ -287,6 +287,8 @@ def run(listener, select, keyboard, mouse, grabber, ready_fd):
                             send(active, line + b"\n")
                 else:
                     peer = event.fileobj
+                    if peer not in peers:
+                        continue
                     try:
                         data = peer.recv(1024)
                     except OSError:
