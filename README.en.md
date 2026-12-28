@@ -24,7 +24,7 @@
 
 ### Manage the Mac background relay
 
-Open the same launcher again to check whether the relay is running. Run the launcher again after restarting your Mac.
+Open the same launcher again to check whether the relay is running. Run the launcher again after restarting your Mac if you have not enabled sign-in startup.
 
 ```bash
 /bin/bash ~/Applications/MacInputSwitch/Start-KeyboardRelay.command --status
@@ -32,6 +32,16 @@ Open the same launcher again to check whether the relay is running. Run the laun
 ```
 
 The launcher writes status messages to `KeyboardRelay.log` in the project folder. Use `--foreground` to troubleshoot in the terminal and stop that session with Ctrl+C. When upgrading from a relay already running in a terminal, stop it with Ctrl+C before starting the new version.
+
+### Start the Mac relay at sign-in
+
+Pair the ABKO ACH105 with the Mac, allow Terminal in Input Monitoring, and verify that the manual relay works. While signed in to the Mac desktop, run the installer once and enter your administrator password.
+
+```bash
+/bin/bash ~/Applications/MacInputSwitch/Install-KeyboardRelayLogin.command
+```
+
+At the next sign-in, Terminal opens the relay launcher and the relay runs in the background. The administrator approval is limited to running the system-installed HID helper in ACH105 relay mode. Run the installer with `--remove` to disable sign-in startup and remove the helper. Use `Start-KeyboardRelay.command` to start the relay manually.
 
 ### Start the Windows relay at sign-in
 
@@ -43,7 +53,11 @@ Keep the Windows relay files in a permanent folder and run your usual command on
 
 To start it now, stop any manually launched Windows relay and run **MacInputSwitch Desktop Relay** in Task Scheduler. The task for `-Slot second` is **MacInputSwitch Second Relay**. Disable the task in Task Scheduler to turn off automatic startup.
 
-After a Mac restart, sign in and open `Start-KeyboardRelay.command` again. The Mac startup service cannot reuse Terminal's HID permission, so automatic startup on macOS is still pending. While the Mac relay is running, it retries when the keyboard is unavailable and clears Windows peers that stop reporting their status.
+While the Mac relay is running, it retries when the keyboard is unavailable and clears Windows peers that stop reporting their status.
+
+### Windows modifier layout
+
+The Windows relay uses the standard left Win and Alt mapping and preserves right Alt by default. If you keep the keyboard in Mac layout and want to exchange the left Option and Command positions on Windows, add `-SwapLeftWinAlt` to the Windows command. The option also works with `-InstallStartup`. Right Alt and the Hangul toggle keep their original mappings. macOS continues to handle keys locally when you return to the Mac.
 
 ## Device selection
 

@@ -71,6 +71,7 @@ def main():
     mode.add_argument("--status", action="store_true")
     mode.add_argument("--stop", action="store_true")
     mode.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
+    mode.add_argument('--login-relay', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.language:
         os.environ["MAC_INPUT_SWITCH_LANG"] = args.language
@@ -79,6 +80,19 @@ def main():
     mouse = mouse_model(args.mouse)
     if not mouse or len(mouse.encode("utf-8")) > 240:
         parser.error("--mouse requires a Bluetooth model name of up to 240 UTF-8 bytes")
+    if args.login_relay:
+        helper = "/Library/PrivilegedHelperTools/local.mac-input-switch.abko-access"
+        grabber = subprocess.Popen(
+            ["/usr/bin/sudo", "-n", helper, "relay", "ACH105"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
+        )
+        try:
+            serve("ACH105", mouse, grabber)
+        finally:
+            if not grabber.stdin.closed:
+                grabber.stdin.close()
+                grabber.wait(timeout=3)
+        return 0
     if args.background:
         return start_background(args.keyboard, mouse)
     serve(args.keyboard, mouse)

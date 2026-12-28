@@ -24,7 +24,10 @@ param(
     [switch] $SetLanguage,
 
     [Parameter(ParameterSetName = 'Relay')]
-    [switch] $InstallStartup
+    [switch] $InstallStartup,
+
+    [Parameter(ParameterSetName = 'Relay')]
+    [switch] $SwapLeftWinAlt
 )
 
 $ErrorActionPreference = 'Stop'
@@ -77,6 +80,7 @@ if ($InstallStartup) {
     foreach ($entry in $relayArguments.GetEnumerator()) {
         $script += " -" + $entry.Key + " '" + $entry.Value.Replace("'", "''") + "'"
     }
+    if ($SwapLeftWinAlt) { $script += ' -SwapLeftWinAlt' }
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
     $powershell = Join-Path $env:WINDIR 'System32/WindowsPowerShell/v1.0/powershell.exe'
     $arguments = "-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $encoded"
@@ -145,7 +149,7 @@ $start.RedirectStandardOutput = $true
 
 while ($true) {
     $connection = [System.Diagnostics.Process]::Start($start)
-    $keyboard = New-Object AbkoKeyboard
+    $keyboard = [AbkoKeyboard]::new([bool]$SwapLeftWinAlt)
     $reader = $keyboard.Start($connection.StandardOutput)
     try {
         $connection.StandardInput.NewLine = "`n"

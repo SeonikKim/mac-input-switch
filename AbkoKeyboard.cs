@@ -36,6 +36,15 @@ public sealed class AbkoKeyboard
     };
     private static readonly ushort[] Modifiers = {0x1d, 0x2a, 0x38, 0xe05b, 0xe01d, 0x36, 0xe038, 0xe05c};
 
+    private readonly bool swapLeftWinAlt;
+
+    public AbkoKeyboard() : this(false) { }
+
+    public AbkoKeyboard(bool swapLeftWinAlt)
+    {
+        this.swapLeftWinAlt = swapLeftWinAlt;
+    }
+
     private readonly HashSet<int> pressed = new HashSet<int>();
     private readonly object gate = new object();
     private int repeatKey;
@@ -110,8 +119,11 @@ public sealed class AbkoKeyboard
         }
     }
 
-    private static void Inject(int usage, bool down)
+    private void Inject(int usage, bool down)
     {
+        // Leave right Alt available to the Windows Korean input method.
+        if (swapLeftWinAlt && (usage == 0xe2 || usage == 0xe3))
+            usage = usage == 0xe2 ? 0xe3 : 0xe2;
         var key = new KeyInput { Flags = down ? 0u : 2u };
         if (usage == 0x90) key.VirtualKey = 0x15;
         else if (usage == 0x91) key.VirtualKey = 0x19;
